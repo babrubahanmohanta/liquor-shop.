@@ -6,7 +6,6 @@ st.set_page_config(page_title="My Liquor Shop", page_icon="🏪", layout="wide")
 
 
 def staff():
-    def staff():
     st.header("👥 Staff")
     st.warning("Anyone with the link can open this page. "
                "Use made-up details only.")
