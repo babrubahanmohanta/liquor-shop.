@@ -61,7 +61,7 @@ def price_chart():
     table = table.astype({label: "float" for label in labels})
     money = {label: st.column_config.NumberColumn(
         label, min_value=1, step=1, format="₹%d") for label in labels}
-        money["Brand"] = st.column_config.TextColumn(pinned=True)
+    money["Brand"] = st.column_config.TextColumn(pinned=True)
     view_tab, edit_tab = st.tabs(["👀 View prices", "✏️ Edit prices"])
     
 
