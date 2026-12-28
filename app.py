@@ -203,50 +203,124 @@ def attendance():
             "To pay (₹)": round(pay)})
     st.dataframe(pd.DataFrame(totals), hide_index=True)
 
+def load_table(file, texts, numbers):
+    if os.path.exists(file):
+        df = pd.read_csv(file, dtype=str)
+    else:
+        df = pd.DataFrame(columns=texts + numbers)
+    df[texts] = df[texts].fillna("").astype(str)
+    df[numbers] = df[numbers].apply(pd.to_numeric).fillna(0).astype(float)
+    return df[texts + numbers]
+
+
+def calculate(df):
+    df = df.copy()
+    df["Bottles"] = df["Cases"] * df["Per case"] + df["Loose"]
+    less = df["Discount"].where(df["Discount type"] != "%",
+                                df["Actual price"] * df["Discount"] / 100)
+    df["Final price"] = (df["Actual price"] - less).clip(lower=0).round(2)
+    df["Total"] = (df["Bottles"] * df["Final price"]).round(2)
+    df["Good bottles"] = (df["Bottles"] - df["Damaged"]).clip(lower=0)
+    return df
+
+
 def purchases():
-    banner("📦 Purchases", "Record the stock you buy")
+    banner("📦 Purchases", "Stock from the depot")
     spirit = [50, 90, 180, 375, 750, 1000]
     sizes = {"Rum": spirit, "Whisky": spirit, "Vodka": spirit,
              "Brandy": spirit, "Gin": spirit, "Tequila": [50, 750],
              "Liqueur": [50, 375, 750], "Wine": [180, 375, 750],
              "Beer": [330, 500, 650]}
-    cols = ["Date", "Category", "Brand", "Size", "Quantity",
-            "Buying price", "Invoice"]
-    if os.path.exists("purchases.csv"):
-        data = pd.read_csv("purchases.csv",
-                           dtype={"Brand": str, "Invoice": str})
-    else:
-        data = pd.DataFrame(columns=cols)
+    buy_tab, list_tab = st.tabs(["🧾 Purchase entry", "📝 Depot list"])
 
-    today = pd.Timestamp.now(tz="Asia/Kolkata").date()
-    with st.container(border=True):
+    with buy_tab:
+        data = load_table(
+            "purchases_v2.csv",
+            ["Date", "Supplier", "Invoice", "Category", "Brand",
+             "Discount type", "Payment", "Received by"],
+            ["Size", "Cases", "Per case", "Loose", "Actual price",
+             "Discount", "Damaged"])
+        today = pd.Timestamp.now(tz="Asia/Kolkata").date()
+
         a, b, c = st.columns(3)
         date = a.date_input("Date", today, format="DD-MM-YYYY")
-        category = b.selectbox("Category", list(sizes))
+        supplier = b.text_input("Supplier", "OSBC Depot")
+        invoice = c.text_input("Invoice number")
+        a, b, c = st.columns(3)
+        category = a.selectbox("Category", list(sizes))
+        brand = b.text_input("Brand name").strip().upper()
         size = c.selectbox("Bottle size (ml)", sizes[category])
-        d, e, f = st.columns(3)
-        brand = d.text_input("Brand name").strip().upper()
-        quantity = e.number_input("Number of bottles", min_value=1)
-        price = f.number_input("Buying price per bottle (₹)", min_value=1.0)
-        invoice = st.text_input("Invoice number")
+        a, b, c = st.columns(3)
+        cases = a.number_input("Cases", min_value=0)
+        per_case = b.number_input("Bottles per case", min_value=0, value=12)
+        loose = c.number_input("Loose bottles", min_value=0)
+        a, b, c = st.columns(3)
+        actual = a.number_input("Actual price per bottle (₹)", min_value=0.0)
+        kind = b.selectbox("Discount type", ["%", "₹ per bottle"])
+        discount = c.number_input("Discount (0 if unknown)", min_value=0.0)
+        a, b, c = st.columns(3)
+        payment = a.selectbox("Payment", ["Pending", "Paid"])
+        if "staff" in st.session_state:
+            names = st.session_state.staff["Name"].dropna().tolist()
+            received = b.selectbox("Received by", names)
+        else:
+            received = b.text_input("Received by")
+        damaged = c.number_input("Damaged bottles", min_value=0)
+
+        row = [str(date), supplier, invoice, category, brand, kind, payment,
+               received or "", size, cases, per_case, loose, actual,
+               discount, damaged]
+        preview = calculate(pd.DataFrame([row], columns=data.columns)).iloc[0]
+        a, b, c = st.columns(3)
+        a.metric("Total bottles", f"{preview['Bottles']:.0f}")
+        b.metric("Price after discount", f"₹{preview['Final price']:,.2f}")
+        c.metric("Total amount", f"₹{preview['Total']:,.2f}")
+
         if st.button("➕ Add purchase", type="primary"):
-            if brand:
-                data.loc[len(data)] = [str(date), category, brand, size,
-                                       quantity, price, invoice]
-                data.to_csv("purchases.csv", index=False)
-                st.success("Purchase added.")
+            if not brand or preview["Bottles"] == 0 or actual == 0:
+                st.warning("Enter the brand, quantity and actual price.")
+            elif damaged > preview["Bottles"]:
+                st.warning("Damaged bottles are more than total bottles.")
+            elif kind == "%" and discount > 100:
+                st.warning("Discount cannot be more than 100%.")
             else:
-                st.warning("Please type the brand name.")
+                data.loc[len(data)] = row
+                data.to_csv("purchases_v2.csv", index=False)
+                st.success("Purchase added.")
 
-    this_month = data["Date"].astype(str).str.startswith(str(today)[:7])
-    cost = data["Quantity"] * data["Buying price"]
-    st.metric("Bought this month", f"₹{cost[this_month].sum():,.0f}")
+        full = calculate(data)
+        month = full["Date"].str.startswith(str(today)[:7])
+        a, b = st.columns(2)
+        a.metric("Bought this month", f"₹{full[month]['Total'].sum():,.0f}")
+        b.metric("Payment pending",
+                 f"₹{full[full['Payment'] == 'Pending']['Total'].sum():,.0f}")
 
-    st.subheader("Purchase history")
-    edited = st.data_editor(data, num_rows="dynamic", hide_index=True)
-    if st.button("💾 Save corrections"):
-        edited.to_csv("purchases.csv", index=False)
-        st.rerun()
+        st.subheader("Purchase history")
+        edited = st.data_editor(
+            full, num_rows="dynamic", hide_index=True,
+            disabled=["Bottles", "Final price", "Total", "Good bottles"])
+        if st.button("💾 Save corrections"):
+            edited[data.columns].to_csv("purchases_v2.csv", index=False)
+            st.rerun()
+
+    with list_tab:
+        st.write("Manager: write what the shop needs from the depot.")
+        wanted = load_table(
+            "depot_list.csv", ["Category", "Brand", "Status", "Note"],
+            ["Size", "Cases", "Loose"])
+        new_list = st.data_editor(
+            wanted, num_rows="dynamic", hide_index=True,
+            column_config={
+                "Category": st.column_config.SelectboxColumn(
+                    options=list(sizes)),
+                "Status": st.column_config.SelectboxColumn(
+                    options=["Needed", "Ordered", "Received"])})
+        if st.button("💾 Save list"):
+            new_list.to_csv("depot_list.csv", index=False)
+            st.rerun()
+        st.download_button("⬇️ Download depot list",
+                           new_list.to_csv(index=False),
+                           "depot_list.csv", "text/csv")
 def coming_soon():
     st.info("We will build this section next.")
 
