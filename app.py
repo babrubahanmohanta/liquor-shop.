@@ -490,6 +490,58 @@ def shop_tracker():
         st.success("No pending credit.")
     else:
         st.dataframe(pending)
+def stock_count():
+    banner("📋 Stock Count", "Count your bottles every week")
+    today = pd.Timestamp.now(tz="Asia/Kolkata").date()
+    date = str(st.date_input("Count date", today, format="DD-MM-YYYY",
+                             key="stock_date"))
+    numbers = ["Size", "Last stock", "Received", "Sold", "Broken",
+               "Counted", "Low limit"]
+    cols = ["Date", "Brand"] + numbers
+    data = book_read("stock.csv", cols)
+    data["Date"] = data["Date"].astype(str)
+    rows = data[data["Date"] == date]
+    earlier = data[data["Date"] < date]
+    if rows.empty and not earlier.empty:
+        rows = earlier.sort_values("Date").drop_duplicates(
+            ["Brand", "Size"], keep="last").copy()
+        rows["Last stock"] = rows["Counted"].fillna(rows["Last stock"])
+        rows[["Received", "Sold", "Broken"]] = 0
+        rows["Counted"] = None
+
+    rows = rows[["Brand"] + numbers].reset_index(drop=True)
+    rows["Brand"] = rows["Brand"].fillna("").astype(str)
+    rows[numbers] = rows[numbers].apply(pd.to_numeric).astype(float)
+    version = st.session_state.get("stock_version", 0)
+    edited = st.data_editor(rows, num_rows="dynamic", hide_index=True,
+                            key=f"stock-{date}-{version}")
+
+    result = edited.dropna(subset=["Brand"]).copy()
+    result = result[result["Brand"].astype(str).str.strip() != ""]
+    moves = result[["Last stock", "Received", "Sold", "Broken"]].fillna(0)
+    result["Expected"] = (moves["Last stock"] + moves["Received"]
+                          - moves["Sold"] - moves["Broken"])
+    result["Difference"] = result["Counted"] - result["Expected"]
+
+    st.subheader("Result")
+    st.dataframe(result[["Brand", "Size", "Expected", "Counted",
+                         "Difference"]], hide_index=True)
+    missing = -result["Difference"][result["Difference"] < 0].sum()
+    st.metric("Missing bottles", f"{missing:.0f}")
+    low = result[(result["Low limit"] > 0)
+                 & (result["Counted"] <= result["Low limit"])]
+    if not low.empty:
+        st.warning("Low stock: " + ", ".join(
+            f"{r.Brand} {r.Size:.0f} ml" for r in low.itertuples()))
+
+    if st.button("💾 Save stock count", type="primary"):
+        new = result.assign(Date=date)[cols]
+        other = data[data["Date"] != date]
+        everything = other.to_dict("records") + new.to_dict("records")
+        pd.DataFrame(everything, columns=cols).to_csv("stock.csv",
+                                                      index=False)
+        st.session_state.stock_version = version + 1
+        st.rerun()
 def coming_soon():
     st.info("We will build this section next.")
 
