@@ -439,6 +439,57 @@ def daily_book():
         st.dataframe(report)
         st.download_button("⬇️ Download report", report.to_csv(),
                            f"report-{month}.csv", "text/csv")
+def shop_tracker():
+    banner("📍 Shop Tracker", "Your shop at a glance")
+    now = pd.Timestamp.now(tz="Asia/Kolkata").tz_localize(None)
+    today = now.strftime("%Y-%m-%d")
+    st.caption(now.strftime("%A, %d %B %Y"))
+
+    st.subheader("💰 Today's money")
+    daily = book_read("daily.csv", ["Date"])
+    match = daily[daily["Date"] == today]
+    if match.empty:
+        st.info("Today is not saved in the Daily Book yet.")
+    else:
+        row = match.iloc[0]
+        a, b, c = st.columns(3)
+        a.metric("Sales", f"₹{row['Sale']:,.0f}")
+        b.metric("Collection", f"₹{row['Collection']:,.0f}")
+        c.metric("Expenses", f"₹{row['Expense']:,.0f}")
+        if row["Difference"] < 0:
+            st.error(f"Cash short by ₹{-row['Difference']:,.2f}")
+        elif row["Difference"] > 0:
+            st.warning(f"Extra ₹{row['Difference']:,.2f}")
+        else:
+            st.success("Money matches.")
+
+    st.subheader("👥 Staff today")
+    if "staff" not in st.session_state:
+        st.info("Open the Staff page once to load the staff list.")
+    else:
+        records = st.session_state.get("attendance", {})
+        words = {"P": "Present", "A": "Absent", "H": "Half day", "L": "Leave"}
+        rows = [[name, words.get(records.get((name, now.normalize())),
+                                 "Not marked")]
+                for name in st.session_state.staff["Name"].dropna()]
+        st.dataframe(pd.DataFrame(rows, columns=["Name", "Status"]),
+                     hide_index=True)
+
+    st.subheader("📒 Credit pending")
+    credit = book_read("credit.csv", ["Date", "Name", "Given", "Repaid"])
+    credit["Name"] = credit["Name"].fillna("").astype(str).str.strip()
+    credit["Name"] = credit["Name"].str.upper()
+    credit[["Given", "Repaid"]] = (
+        credit[["Given", "Repaid"]].apply(pd.to_numeric).fillna(0))
+    total = credit.groupby("Name")[["Given", "Repaid"]].sum()
+    total["Balance"] = total["Given"] - total["Repaid"]
+    pending = total[total["Balance"] > 0].sort_values(
+        "Balance", ascending=False)
+    st.metric("Total pending", f"₹{pending['Balance'].sum():,.0f}")
+    if pending.empty:
+        st.success("No pending credit.")
+    else:
+        st.dataframe(pending)
 def coming_soon():
     st.info("We will build this section next.")
 
@@ -448,7 +499,7 @@ pages = {
     "👥 Staff": staff,
     "📦 Purchases": purchases,
     "💵 Daily Book": daily_book,
-    "📍 Shop Tracker": coming_soon,
+    "📍 Shop Tracker": shop_tracker,
     "🧾 Expenses": coming_soon,
 }
 choice = st.sidebar.radio("🏪 My Liquor Shop", list(pages))
