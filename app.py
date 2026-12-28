@@ -203,7 +203,50 @@ def attendance():
             "To pay (₹)": round(pay)})
     st.dataframe(pd.DataFrame(totals), hide_index=True)
 
+def purchases():
+    banner("📦 Purchases", "Record the stock you buy")
+    spirit = [50, 90, 180, 375, 750, 1000]
+    sizes = {"Rum": spirit, "Whisky": spirit, "Vodka": spirit,
+             "Brandy": spirit, "Gin": spirit, "Tequila": [50, 750],
+             "Liqueur": [50, 375, 750], "Wine": [180, 375, 750],
+             "Beer": [330, 500, 650]}
+    cols = ["Date", "Category", "Brand", "Size", "Quantity",
+            "Buying price", "Invoice"]
+    if os.path.exists("purchases.csv"):
+        data = pd.read_csv("purchases.csv",
+                           dtype={"Brand": str, "Invoice": str})
+    else:
+        data = pd.DataFrame(columns=cols)
 
+    today = pd.Timestamp.now(tz="Asia/Kolkata").date()
+    with st.container(border=True):
+        a, b, c = st.columns(3)
+        date = a.date_input("Date", today, format="DD-MM-YYYY")
+        category = b.selectbox("Category", list(sizes))
+        size = c.selectbox("Bottle size (ml)", sizes[category])
+        d, e, f = st.columns(3)
+        brand = d.text_input("Brand name").strip().upper()
+        quantity = e.number_input("Number of bottles", min_value=1)
+        price = f.number_input("Buying price per bottle (₹)", min_value=1.0)
+        invoice = st.text_input("Invoice number")
+        if st.button("➕ Add purchase", type="primary"):
+            if brand:
+                data.loc[len(data)] = [str(date), category, brand, size,
+                                       quantity, price, invoice]
+                data.to_csv("purchases.csv", index=False)
+                st.success("Purchase added.")
+            else:
+                st.warning("Please type the brand name.")
+
+    this_month = data["Date"].astype(str).str.startswith(str(today)[:7])
+    cost = data["Quantity"] * data["Buying price"]
+    st.metric("Bought this month", f"₹{cost[this_month].sum():,.0f}")
+
+    st.subheader("Purchase history")
+    edited = st.data_editor(data, num_rows="dynamic", hide_index=True)
+    if st.button("💾 Save corrections"):
+        edited.to_csv("purchases.csv", index=False)
+        st.rerun()
 def coming_soon():
     st.info("We will build this section next.")
 
@@ -211,7 +254,7 @@ def coming_soon():
 pages = {
     "🏷️ Price Chart": price_chart,
     "👥 Staff": staff,
-    "📦 Purchases": coming_soon,
+    "📦 Purchases": purchases,,
     "💵 Sales": coming_soon,
     "📍 Shop Tracker": coming_soon,
     "🧾 Expenses": coming_soon,
