@@ -105,57 +105,115 @@ def attendance():
 
 
 def price_list():
-    st.header("🏷️ Price List")
+    st.markdown("""
+<div style="background:linear-gradient(135deg,#3b0d1f,#8a1c3c);
+padding:24px;border-radius:14px;margin-bottom:16px">
+<h2 style="color:white;margin:0">🏷️ Price Chart</h2>
+<p style="color:#f5d7df;margin:0">Find and update prices quickly</p>
+</div>""", unsafe_allow_html=True)
+
     spirit = [50, 90, 180, 375, 750, 1000]
+    # Category: (icon, sizes, main size, sample prices for main size)
     shop = {
-        "Rum": (spirit, 750, {"A": 700, "B": 500}),
-        "Whisky": (spirit, 750, {"A": 900, "B": 580, "C": 1500}),
-        "Vodka": (spirit, 750, {"A": 1100, "B": 760}),
-        "Brandy": (spirit, 750, {"A": 850, "B": 600}),
-        "Gin": (spirit, 750, {"A": 950, "B": 650}),
-        "Tequila": ([50, 750], 750, {"A": 3500, "B": 2500}),
-        "Liqueur": ([50, 375, 750], 750, {"A": 2200, "B": 1400}),
-        "Wine": ([180, 375, 750], 750, {"A": 1200, "B": 700}),
-        "Beer": ([330, 500, 650], 650, {"A": 220, "B": 170}),
+        "Rum": ("🥃", spirit, 750, {"A": 700, "B": 500}),
+        "Whisky": ("🥃", spirit, 750, {"A": 900, "B": 580, "C": 1500}),
+        "Vodka": ("🍸", spirit, 750, {"A": 1100, "B": 760}),
+        "Brandy": ("🥃", spirit, 750, {"A": 850, "B": 600}),
+        "Gin": ("🍸", spirit, 750, {"A": 950, "B": 650}),
+        "Tequila": ("🍹", [50, 750], 750, {"A": 3500, "B": 2500}),
+        "Liqueur": ("🍹", [50, 375, 750], 750, {"A": 2200, "B": 1400}),
+        "Wine": ("🍷", [180, 375, 750], 750, {"A": 1200, "B": 700}),
+        "Beer": ("🍺", [330, 500, 650], 650, {"A": 220, "B": 170}),
     }
     cols = ["Category", "Brand", "Size", "Price"]
-    added = (pd.read_csv("items.csv") if os.path.exists("items.csv")
-             else pd.DataFrame(columns=cols))
-
-    with st.expander("➕ Add or correct an item"):
-        cat = st.selectbox("Category", list(shop), key="new_cat")
-        brand = st.text_input("Brand name").strip()
-        size = st.selectbox("Bottle size (ml)", shop[cat][0])
-        price = st.number_input("Price (₹)", min_value=1, step=10)
-        if st.button("Save item"):
-            if brand:
-                added.loc[len(added)] = [cat, brand, size, price]
-                added.to_csv("items.csv", index=False)
-                st.success("Item saved.")
-            else:
-                st.warning("Please type the brand name.")
-
-    samples = [[c, f"{c} Brand {x}", s, round(p * s / base)]
-               for c, (sizes, base, brands) in shop.items()
-               for x, p in brands.items() for s in sizes]
-    items = pd.concat([pd.DataFrame(samples, columns=cols), added])
-    items = items.astype({"Size": int, "Price": int})
+    if os.path.exists("chart.csv"):
+        items = pd.read_csv("chart.csv")
+    else:
+        items = pd.DataFrame(
+            [[c, f"{c} Brand {x}", s, round(p * s / base)]
+             for c, (_, sizes, base, brands) in shop.items()
+             for x, p in brands.items() for s in sizes], columns=cols)
+        if os.path.exists("items.csv"):
+            items = pd.concat([items, pd.read_csv("items.csv")])
     items = items.drop_duplicates(["Category", "Brand", "Size"], keep="last")
 
-    category = st.selectbox("Choose category", list(shop))
-    search = st.text_input("Search brand")
-    base = shop[category][1]
+    category = st.radio("Category", list(shop), horizontal=True,
+                        format_func=lambda c: f"{shop[c][0]} {c}")
+    _, sizes, base, _ = shop[category]
     view = items[items["Category"] == category]
-    order = (view.assign(v=view["Price"] / view["Size"] * base)
-             .groupby("Brand")["v"].mean())
-    order.update(view[view["Size"] == base]
-                 .set_index("Brand")["Price"].astype(float))
-    table = view.pivot(index="Brand", columns="Size", values="Price")
-    table = table.loc[order.sort_values().index]
-    table = table[table.index.str.contains(search, case=False, regex=False)]
-    table.columns = [f"{s} ml" for s in table.columns]
-    st.dataframe(table.map(lambda p: "-" if pd.isna(p) else f"₹{p:.0f}"))
+    prices = {(r.Brand, r.Size): r.Price for r in view.itertuples()}
 
+    def rank(brand):
+        if (brand, base) in prices:
+            return prices[(brand, base)]
+        found = [p / s * base for (b, s), p in prices.items() if b == brand]
+        return sum(found) / len(found)
+
+    brands = sorted(view["Brand"].unique(), key=rank)
+    labels = [f"{s} ml" for s in sizes]
+    table = pd.DataFrame(
+        [[b] + [prices.get((b, s)) for s in sizes] for b in brands],
+        columns=["Brand"] + labels)
+    table = table.astype({label: "float" for label in labels})
+    money = {label: st.column_config.NumberColumn(
+        label, min_value=1, step=1, format="₹%d") for label in labels}
+
+    view_tab, edit_tab = st.tabs(["👀 View prices", "✏️ Edit prices"])
+
+    with view_tab:
+        search = st.text_input("🔍 Search any brand",
+                               placeholder="Type a brand name").strip()
+        if search:
+            found = items[items["Brand"].str.contains(
+                search, case=False, regex=False)]
+            if found.empty:
+                st.info("No brand found. Check the spelling.")
+            else:
+                st.dataframe(found.sort_values("Price"), hide_index=True,
+                             width="stretch")
+        else:
+            st.caption(f"{len(table)} brands, lowest price first")
+            st.dataframe(table, hide_index=True, width="stretch",
+                         column_config=money)
+        st.download_button("⬇️ Download full price list",
+                           items.to_csv(index=False),
+                           "price_list.csv", "text/csv")
+
+    with edit_tab:
+        st.info("Change a price, or add a brand in the empty bottom row. "
+                "Then press Save.")
+        version = st.session_state.get("chart_version", 0)
+        edited = st.data_editor(
+            table, num_rows="dynamic", hide_index=True, column_config=money,
+            key=f"chart-{category}-{version}")
+        if st.button("💾 Save changes", type="primary"):
+            new = edited.dropna(subset=["Brand"]).copy()
+            new["Brand"] = new["Brand"].astype(str).str.strip().str.upper()
+            new = new[new["Brand"] != ""]
+            long = new.melt(id_vars="Brand", var_name="Size",
+                            value_name="Price").dropna(subset=["Price"])
+            long["Size"] = long["Size"].str.replace(" ml", "").astype(int)
+            long["Category"] = category
+            other = items[items["Category"] != category]
+            pd.concat([other, long[cols]]).to_csv("chart.csv", index=False)
+            st.session_state.chart_version = version + 1
+            st.rerun()
+
+
+def coming_soon():
+    st.info("We will build this section next.")
+
+
+pages = {
+    "🏷️ Price Chart": price_list,
+    "👥 Staff": staff,
+    "📦 Purchases": coming_soon,
+    "💵 Sales": coming_soon,
+    "📍 Shop Tracker": coming_soon,
+    "🧾 Expenses": coming_soon,
+}
+choice = st.sidebar.radio("🏪 My Liquor Shop", list(pages))
+pages[choice]()
 
 def coming_soon():
     st.info("We will build this section next.")
