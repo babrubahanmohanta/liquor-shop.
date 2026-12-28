@@ -439,7 +439,81 @@ def daily_book():
         st.dataframe(report)
         st.download_button("⬇️ Download report", report.to_csv(),
                            f"report-{month}.csv", "text/csv")
+def stock_count():
+    banner("📋 Stock Count", "Bottles in the shop and godown")
+    keys = ["Category", "Brand", "Size"]
+    chart = book_read("chart.csv", keys + ["Price"])
+    if chart.empty:
+        st.info("First open Price Chart, then Edit prices, "
+                "and press Save changes once.")
+        return
+    chart = chart.drop_duplicates(keys, keep="last")
+    cols = ["Date"] + keys + ["Shop", "Invoice price", "Cases",
+                              "Per case", "Loose"]
+    data = book_read("stock_now.csv", cols)
 
+    options = {f"{r.Brand} | {int(r.Size)} ml | {r.Category}": r
+               for r in chart.itertuples()}
+    pick = st.selectbox("🔍 Search brand and size", list(options),
+                        index=None, placeholder="Type a brand name")
+    if pick:
+        item = options[pick]
+        same = ((data["Category"] == item.Category)
+                & (data["Brand"] == item.Brand)
+                & (data["Size"] == item.Size))
+        old = data[same].iloc[-1] if same.any() else {}
+
+        def box(label, col, start=0):
+            return st.number_input(label, min_value=0,
+                                   value=int(old.get(col, start)),
+                                   key=f"{col}-{pick}")
+
+        st.metric("Actual price (from Price Chart)", f"₹{item.Price:,.0f}")
+        invoice = st.number_input(
+            "Invoice price per bottle (₹)", min_value=0.0,
+            value=float(old.get("Invoice price", 0)), key=f"inv-{pick}")
+        a, b = st.columns(2)
+        with a:
+            st.markdown("**Shop**")
+            shop_qty = box("Bottles in the shop", "Shop")
+        with b:
+            st.markdown("**Godown**")
+            cases = box("Cases", "Cases")
+            per_case = box("Bottles per case", "Per case", 12)
+            loose = box("Loose bottles", "Loose")
+
+        a, b = st.columns(2)
+        if a.button("💾 Save item", type="primary"):
+            today = str(pd.Timestamp.now(tz="Asia/Kolkata").date())
+            row = [today, item.Category, item.Brand, item.Size,
+                   shop_qty, invoice, cases, per_case, loose]
+            rows = data[~same].to_dict("records")
+            rows.append(dict(zip(cols, row)))
+            pd.DataFrame(rows, columns=cols).to_csv("stock_now.csv",
+                                                    index=False)
+            st.rerun()
+        if same.any() and b.button("🗑️ Remove item"):
+            data[~same].to_csv("stock_now.csv", index=False)
+            st.rerun()
+
+    st.subheader("Stock list")
+    if data.empty:
+        st.info("No stock saved yet.")
+        return
+    view = data.merge(chart[keys + ["Price"]], on=keys, how="left")
+    view = view.rename(columns={"Price": "Actual price"})
+    view["Godown"] = view["Cases"] * view["Per case"] + view["Loose"]
+    view["Total bottles"] = view["Shop"] + view["Godown"]
+    view["Actual value"] = view["Total bottles"] * view["Actual price"]
+    view["Invoice value"] = view["Total bottles"] * view["Invoice price"]
+
+    a, b, c = st.columns(3)
+    a.metric("Total bottles", f"{view['Total bottles'].sum():,.0f}")
+    b.metric("Actual value", f"₹{view['Actual value'].sum():,.0f}")
+    c.metric("Invoice value", f"₹{view['Invoice value'].sum():,.0f}")
+    st.dataframe(view, hide_index=True)
+    st.download_button("⬇️ Download stock list", view.to_csv(index=False),
+                       "stock_list.csv", "text/csv")
 def coming_soon():
     st.info("We will build this section next.")
 
