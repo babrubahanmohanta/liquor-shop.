@@ -62,7 +62,7 @@ def price_chart():
     money = {label: st.column_config.NumberColumn(
         label, min_value=1, step=1, format="₹%d") for label in labels}
 
-       money["Brand"] = st.column_config.TextColumn(pinned=True)
+    money["Brand"] = st.column_config.TextColumn(pinned=True)
 
     with view_tab:
         search = st.text_input("🔍 Search any brand",
