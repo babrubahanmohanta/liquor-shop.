@@ -254,7 +254,7 @@ def coming_soon():
 pages = {
     "🏷️ Price Chart": price_chart,
     "👥 Staff": staff,
-    "📦 Purchases": purchases,,
+    "📦 Purchases": purchases,
     "💵 Sales": coming_soon,
     "📍 Shop Tracker": coming_soon,
     "🧾 Expenses": coming_soon,
