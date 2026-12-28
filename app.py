@@ -16,7 +16,7 @@ def staff():
              ["EMPLOYEE 2", "Assistant Manager", "0000000000",
               "Sample address", "07-12-2026", 16000],
              ["EMPLOYEE 3", "Cashier", "0000000000",
-              "Sample address", "15-12-2026", 13000]],
+              "Sample address", "15-12-2026", 10000]],
             columns=["Name", "Occupation", "Phone", "Address",
                      "Joining date", "Salary"])
     edited = st.data_editor(
@@ -81,13 +81,29 @@ def attendance():
                     records[(row["Name"], d)] = row[col]
         st.rerun()
 
-    totals = [{"Name": r["Name"],
-               "Present": sum(r[c] == "P" for c in cols),
-               "Absent": sum(r[c] == "A" for c in cols),
-               "Half day": sum(r[c] == "H" for c in cols),
-               "Leave": sum(r[c] == "L" for c in cols)}
-              for _, r in marked.iterrows()]
+    st.subheader("💰 Salary for this month")
+    basis = st.number_input("Salary is divided by how many days?",
+                            min_value=1, max_value=31, value=30)
+    salaries = dict(zip(people["Name"], people["Salary"].fillna(0)))
+    totals = []
+    for _, r in marked.iterrows():
+        present = sum(r[c] == "P" for c in cols)
+        half = sum(r[c] == "H" for c in cols)
+        paid = present + half * 0.5
+        salary = salaries[r["Name"]]
+        pay = min(salary, salary / basis * paid)
+        totals.append({
+            "Name": r["Name"],
+            "Present": present,
+            "Half day": half,
+            "Absent": sum(r[c] == "A" for c in cols),
+            "Leave": sum(r[c] == "L" for c in cols),
+            "Paid days": paid,
+            "Salary (₹)": round(salary),
+            "To pay (₹)": round(pay)})
     st.dataframe(pd.DataFrame(totals), hide_index=True)
+
+
 def price_list():
     st.header("🏷️ Price List")
     spirit = [50, 90, 180, 375, 750, 1000]
