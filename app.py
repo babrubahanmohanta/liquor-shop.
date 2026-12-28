@@ -38,48 +38,56 @@ def staff():
 
 
 def attendance():
-    st.subheader("📅 Attendance")
+    st.subheader("📅 Attendance Register")
+    st.caption("P = Present, A = Absent, H = Half day, L = Leave, "
+               "- = before joining or a future date")
     people = st.session_state.staff.dropna(subset=["Name", "Joining date"])
-    if people.empty:
-        st.info("Add an employee with a joining date first.")
-        return
-    name = st.selectbox("Employee", people["Name"])
-    joined = pd.to_datetime(
-        people.loc[people["Name"] == name, "Joining date"].iloc[0],
-        format="%d-%m-%Y", errors="coerce")
+    joins = {
+        n: pd.to_datetime(j, format="%d-%m-%Y", errors="coerce")
+        for n, j in zip(people["Name"], people["Joining date"])}
     today = pd.Timestamp.now(tz="Asia/Kolkata").tz_localize(None).normalize()
-    if pd.isna(joined) or joined > today:
-        st.warning("Check the joining date. Use DD-MM-YYYY.")
+    joins = {n: j for n, j in joins.items() if pd.notna(j) and j <= today}
+    if not joins:
+        st.info("Add an employee with a joining date (DD-MM-YYYY).")
         return
 
-    days = pd.date_range(joined, today)
-    months = list(days.strftime("%B %Y").unique())
-    month = st.selectbox("Month", months, index=len(months) - 1)
-    days = days[days.strftime("%B %Y") == month]
+    months = pd.period_range(min(joins.values()), today, freq="M")
+    labels = [m.strftime("%B %Y") for m in months]
+    label = st.selectbox("Month", labels, index=len(labels) - 1)
+    month = months[labels.index(label)]
+    days = pd.date_range(month.start_time, periods=month.days_in_month)
+    cols = [f"{d.day} {d:%a}" for d in days]
 
     records = st.session_state.setdefault("attendance", {})
-    sheet = pd.DataFrame({
-        "Date": days.strftime("%d-%m-%Y"),
-        "Day": days.strftime("%A")})
-    sheet["Status"] = [records.get((name, d), "Not marked")
-                       for d in sheet["Date"]]
+    rows = []
+    for name, joined in joins.items():
+        row = {"Name": name}
+        for col, d in zip(cols, days):
+            open_day = joined <= d <= today
+            row[col] = records.get((name, d), "") if open_day else "-"
+        rows.append(row)
+
+    config = {c: st.column_config.SelectboxColumn(
+        options=["", "P", "A", "H", "L", "-"], width="small") for c in cols}
+    config["Name"] = st.column_config.TextColumn(pinned=True)
     marked = st.data_editor(
-        sheet, hide_index=True, disabled=["Date", "Day"],
-        key=f"att-{name}-{month}",
-        column_config={"Status": st.column_config.SelectboxColumn(
-            options=["Not marked", "Present", "Absent",
-                     "Half day", "Leave"], required=True)})
+        pd.DataFrame(rows), hide_index=True, disabled=["Name"],
+        column_config=config, key=f"register-{label}")
+
     if st.button("Save attendance"):
-        for date, status in zip(marked["Date"], marked["Status"]):
-            records[(name, date)] = status
-        st.success("Attendance saved for this visit only.")
+        for _, row in marked.iterrows():
+            for col, d in zip(cols, days):
+                if joins[row["Name"]] <= d <= today:
+                    records[(row["Name"], d)] = row[col]
+        st.rerun()
 
-    counts = marked["Status"].value_counts()
-    for box, label in zip(st.columns(4),
-                          ["Present", "Absent", "Half day", "Leave"]):
-        box.metric(label, int(counts.get(label, 0)))
-
-
+    totals = [{"Name": r["Name"],
+               "Present": sum(r[c] == "P" for c in cols),
+               "Absent": sum(r[c] == "A" for c in cols),
+               "Half day": sum(r[c] == "H" for c in cols),
+               "Leave": sum(r[c] == "L" for c in cols)}
+              for _, r in marked.iterrows()]
+    st.dataframe(pd.DataFrame(totals), hide_index=True)
 def price_list():
     st.header("🏷️ Price List")
     spirit = [50, 90, 180, 375, 750, 1000]
