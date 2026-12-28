@@ -514,6 +514,38 @@ def stock_count():
     st.dataframe(view, hide_index=True)
     st.download_button("⬇️ Download stock list", view.to_csv(index=False),
                        "stock_list.csv", "text/csv")
+def expenses():
+    banner("🧾 Expenses", "Monthly bills and spending")
+    today = pd.Timestamp.now(tz="Asia/Kolkata").date()
+    cols = ["Date", "Detail", "Amount"]
+    bills = book_read("bills.csv", cols)
+
+    with st.form("bill", clear_on_submit=True):
+        st.markdown("**Add a bill paid online or by bank**")
+        date = st.date_input("Date", today, format="DD-MM-YYYY")
+        detail = st.selectbox("Type", ["Rent", "Electricity", "Licence fee",
+                                       "Salary", "Transport", "Other"])
+        amount = st.number_input("Amount (₹)", min_value=0)
+        if st.form_submit_button("➕ Add") and amount > 0:
+            bills.loc[len(bills)] = [str(date), detail, amount]
+            bills.to_csv("bills.csv", index=False)
+
+    cash = book_read("expenses.csv", cols)
+    everything = pd.DataFrame(
+        cash[cols].assign(Paid="Cash").to_dict("records")
+        + bills.assign(Paid="Online/Bank").to_dict("records"),
+        columns=cols + ["Paid"])
+    everything["Date"] = everything["Date"].astype(str)
+    everything["Amount"] = pd.to_numeric(everything["Amount"]).fillna(0)
+
+    months = sorted(set(everything["Date"].str[:7]) | {str(today)[:7]},
+                    reverse=True)
+    month = st.selectbox("Month", months)
+    view = everything[everything["Date"].str.startswith(month)]
+    st.metric("Total expenses", f"₹{view['Amount'].sum():,.0f}")
+    st.dataframe(view.sort_values("Date"), hide_index=True)
+    st.download_button("⬇️ Download", view.to_csv(index=False),
+                       f"expenses-{month}.csv", "text/csv")
 def coming_soon():
     st.info("We will build this section next.")
 
@@ -524,7 +556,7 @@ pages = {
     "📦 Purchases": purchases,
     "💵 Daily Book": daily_book,
     "📋 Stock Count": stock_count,
-    "🧾 Expenses": coming_soon,
+    "🧾 Expenses": expenses,
 }
 choice = st.sidebar.radio("🏪 My Liquor Shop", list(pages))
 pages[choice]()
