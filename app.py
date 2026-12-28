@@ -321,6 +321,124 @@ def purchases():
         st.download_button("⬇️ Download depot list",
                            new_list.to_csv(index=False),
                            "depot_list.csv", "text/csv")
+def book_read(file, cols):
+    if os.path.exists(file):
+        return pd.read_csv(file)
+    return pd.DataFrame(columns=cols)
+
+
+def book_table(title, file, date, texts, numbers):
+    st.markdown(f"**{title}**")
+    data = book_read(file, ["Date"] + texts + numbers)
+    rows = data[data["Date"] == date][texts + numbers].reset_index(drop=True)
+    rows[texts] = rows[texts].fillna("").astype(str)
+    rows[numbers] = rows[numbers].apply(pd.to_numeric).fillna(0).astype(float)
+    version = st.session_state.get("book_version", 0)
+    edited = st.data_editor(rows, num_rows="dynamic", hide_index=True,
+                            key=f"{file}-{date}-{version}")
+    edited[numbers] = edited[numbers].fillna(0)
+    return data, edited
+
+
+def daily_book():
+    banner("💵 Daily Book", "Sales, cash, credit and expenses")
+    st.warning("Use made-up names and amounts for now.")
+    day_tab, month_tab = st.tabs(["📝 Daily entry", "📊 Monthly report"])
+    today = pd.Timestamp.now(tz="Asia/Kolkata").date()
+
+    with day_tab:
+        date = str(st.date_input("Date", today, format="DD-MM-YYYY",
+                                 key="book_date"))
+        daily = book_read("daily.csv", ["Date"])
+        match = daily[daily["Date"] == date]
+        old = match.iloc[0].to_dict() if len(match) else {}
+
+        def money(label, col):
+            return st.number_input(label, min_value=0.0,
+                                   value=float(old.get(col, 0)),
+                                   key=f"{col}-{date}")
+
+        sale = money("Today's total sale, before discount (₹)", "Sale")
+        discount = money("Discount given (₹)", "Discount")
+        credit = book_table("Credit (name, given, repaid)", "credit.csv",
+                            date, ["Name"], ["Given", "Repaid"])
+        broken = book_table("Breakage (value in ₹ for all bottles)",
+                            "breakage.csv", date, ["Brand"],
+                            ["Size", "Bottles", "Value"])
+        spent = book_table("Expenses paid from cash", "expenses.csv",
+                           date, ["Detail"], ["Amount"])
+        given = credit[1]["Given"].sum()
+        repaid = credit[1]["Repaid"].sum()
+        breakage = broken[1]["Value"].sum()
+        expense = spent[1]["Amount"].sum()
+
+        st.subheader("💰 Cash counting")
+        counts = {}
+        boxes = st.columns(3)
+        for i, note in enumerate([500, 200, 100, 50, 20, 10, 5, 2, 1]):
+            counts[note] = boxes[i % 3].number_input(
+                f"Number of ₹{note}", min_value=0,
+                value=int(old.get(f"N{note}", 0)), key=f"N{note}-{date}")
+        cash = sum(note * count for note, count in counts.items())
+        st.metric("Cash counted", f"₹{cash:,.0f}")
+        opening = money("Opening change kept in the drawer (₹)", "Opening")
+        online = money("Online total: Paytm, PhonePe (₹)", "Online")
+        card = money("Card total (₹)", "Card")
+
+        expected = sale - discount - given + repaid - expense
+        collection = cash - opening + online + card
+        difference = round(collection - expected, 2)
+
+        a, b, c = st.columns(3)
+        a.metric("Today's sale", f"₹{sale:,.0f}")
+        b.metric("Today's credit", f"₹{given:,.0f}")
+        c.metric("Collection", f"₹{collection:,.0f}")
+        if difference == 0:
+            st.success(f"Money matches: ₹{expected:,.0f}")
+        elif difference < 0:
+            st.error(f"Short by ₹{-difference:,.2f}")
+        else:
+            st.warning(f"Extra ₹{difference:,.2f}")
+
+        if st.button("💾 Save day", type="primary"):
+            record = {"Date": date, "Sale": sale, "Discount": discount,
+                      "Credit": given, "Repaid": repaid,
+                      "Collection": collection, "Breakage": breakage,
+                      "Expense": expense, "Difference": difference,
+                      "Opening": opening, "Online": online, "Card": card}
+            record.update({f"N{n}": c for n, c in counts.items()})
+            rows = daily[daily["Date"] != date].to_dict("records") + [record]
+            pd.DataFrame(rows).to_csv("daily.csv", index=False)
+            for file, (data, edited) in [("credit.csv", credit),
+                                         ("breakage.csv", broken),
+                                         ("expenses.csv", spent)]:
+                other = data[data["Date"] != date].to_dict("records")
+                new = edited.assign(Date=date).to_dict("records")
+                pd.DataFrame(other + new, columns=data.columns).to_csv(
+                    file, index=False)
+            st.session_state.book_version = (
+                st.session_state.get("book_version", 0) + 1)
+            st.rerun()
+
+    with month_tab:
+        daily = book_read("daily.csv", ["Date"])
+        months = sorted(set(daily["Date"].astype(str).str[:7])
+                        | {str(today)[:7]}, reverse=True)
+        month = pd.Period(st.selectbox("Month", months), freq="M")
+        days = pd.date_range(month.start_time, periods=month.days_in_month)
+        names = ["Sale", "Discount", "Credit", "Repaid", "Collection",
+                 "Breakage", "Expense", "Difference"]
+        report = (daily.set_index("Date")
+                  .reindex(index=days.strftime("%Y-%m-%d"), columns=names)
+                  .apply(pd.to_numeric).fillna(0))
+        st.caption(f"{month.days_in_month} days in this month")
+        boxes = st.columns(4)
+        for i, name in enumerate(names):
+            boxes[i % 4].metric(f"Total {name.lower()}",
+                                f"₹{report[name].sum():,.0f}")
+        st.dataframe(report)
+        st.download_button("⬇️ Download report", report.to_csv(),
+                           f"report-{month}.csv", "text/csv")
 def coming_soon():
     st.info("We will build this section next.")
 
@@ -329,7 +447,7 @@ pages = {
     "🏷️ Price Chart": price_chart,
     "👥 Staff": staff,
     "📦 Purchases": purchases,
-    "💵 Sales": coming_soon,
+    "💵 Daily Book": daily_book,
     "📍 Shop Tracker": coming_soon,
     "🧾 Expenses": coming_soon,
 }
