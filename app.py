@@ -385,10 +385,10 @@ def daily_book():
         online = money("Online total: Paytm, PhonePe (₹)", "Online")
         card = money("Card total (₹)", "Card")
 
-        expected = sale - discount - given + repaid - expense
         collection = cash - opening + online + card
+        st.metric("Today's Collection", f"₹{collection:,.0f}")
+        expected = sale - discount - given + repaid - expense
         difference = round(collection - expected, 2)
-
         a, b, c = st.columns(3)
         a.metric("Today's sale", f"₹{sale:,.0f}")
         b.metric("Today's credit", f"₹{given:,.0f}")
