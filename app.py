@@ -523,7 +523,7 @@ pages = {
     "👥 Staff": staff,
     "📦 Purchases": purchases,
     "💵 Daily Book": daily_book,
-    "📍 Shop Tracker": shop_tracker,
+    "📋 Stock Count": stock_count,
     "🧾 Expenses": coming_soon,
 }
 choice = st.sidebar.radio("🏪 My Liquor Shop", list(pages))
